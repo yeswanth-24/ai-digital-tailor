@@ -2,5 +2,5 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
 opencv-python>=4.9
-mediapipe>=0.10
+mediapipe>=0.10,<0.10.15  # legacy mp.solutions API removed in newer releases; requires Python <=3.12
 numpy>=1.26

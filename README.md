@@ -23,6 +23,7 @@ side photo  ──► (optional) sagittal depth estimate        │
 ## Quick start
 
 ```bash
+# requires Python 3.9–3.12 (MediaPipe has no 3.13 wheels yet)
 pip install -r requirements.txt
 uvicorn digital_tailor.api.main:app --reload
 
