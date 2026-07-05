@@ -1,6 +1,7 @@
 # AI Digital Tailor
 
-Body measurements and clothing-size recommendations from two phone photos.
+Upload a photo → extract body measurements → reconstruct a 3D body avatar →
+predict clothing fit → preview the garment on your photo.
 MediaPipe Pose extracts body landmarks from a front (and optionally side)
 photo; the subject's stated height calibrates pixels to centimetres; torso
 circumferences are estimated with an elliptical cross-section model; and a
@@ -57,6 +58,23 @@ Response:
 - **Honest limitations**: landmark-based widths under-represent soft tissue
   (compensated by calibrated factors); a segmentation-mask silhouette scan is
   the documented upgrade path for higher accuracy.
+
+## Modules
+
+1. **Measurement extraction** — MediaPipe Pose landmarks + height calibration
+   + elliptical cross-section circumference model (`/measure`).
+2. **2D → 3D body reconstruction** — a parametric mesh lofted through the
+   measured hip/waist/chest/shoulder ellipses with head and tapered limbs;
+   exported as Wavefront OBJ (`/reconstruct`). Open it in Blender or any
+   online OBJ viewer. A measurement-faithful avatar by design — no licensed
+   SMPL weights required.
+3. **Fit prediction model** — a multinomial logistic-regression classifier
+   (pure numpy) trained on a synthetic anthropometric population; returns a
+   size with calibrated probabilities and flags "between sizes" cases
+   (`fit_prediction` in the `/measure` response).
+4. **Virtual try-on preview** — a t-shirt polygon anchored to your shoulder,
+   elbow and hip landmarks, widened by garment ease and alpha-blended onto
+   the photo (`/tryon`, returns PNG).
 
 ## Tests
 

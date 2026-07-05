@@ -16,9 +16,11 @@ def analyze_bodies(front: Body, height_cm: float, side: Body | None = None) -> d
         from .vision import side_depths
         depths = side_depths(side, cm_per_unit(side, height_cm))
     m: Measurements = measure(front, height_cm, scale, depths)
+    from .fit_model import get_model
     return {
         "measurements": m.as_dict(),
         "recommendations": [asdict(r) for r in recommend(m)],
+        "fit_prediction": get_model().predict(m),
         "used_side_photo": side is not None,
     }
 

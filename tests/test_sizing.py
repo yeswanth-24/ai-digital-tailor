@@ -34,6 +34,6 @@ def test_pipeline_end_to_end():
     from tests.synthetic import make_body
 
     out = analyze_bodies(make_body(height_cm=175.0), 175.0)
-    assert set(out) == {"measurements", "recommendations", "used_side_photo"}
+    assert set(out) == {"measurements", "recommendations", "fit_prediction", "used_side_photo"}
     assert out["measurements"]["height_cm"] == 175.0
     assert len(out["recommendations"]) == 2
