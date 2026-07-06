@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import Response
 
 from ..calibration import CalibrationError
 
@@ -30,27 +30,56 @@ async def measure_endpoint(
         raise HTTPException(422, str(exc))
 
 
-@app.post("/reconstruct", response_class=PlainTextResponse)
+@app.post("/reconstruct")
 async def reconstruct_endpoint(
     height_cm: float = Form(...),
     front: UploadFile = File(...),
-) -> str:
-    """Returns a 3D body mesh (Wavefront OBJ) reconstructed from the photo."""
+    side: UploadFile | None = File(None),
+    back: UploadFile | None = File(None),
+) -> Response:
+    """Multi-angle 3D avatar: upload front (required), side and back photos
+    (optional, improve depth/width accuracy). Returns a zip containing
+    avatar.obj (with your sampled skin tone as vertex colours) + avatar.mtl.
+    """
+    import io
+    import zipfile
+
     import cv2
     import numpy as np
 
     from ..calibration import cm_per_unit
     from ..measurements import measure
-    from ..reconstruction import reconstruct
-    from ..vision import NoPersonDetected, extract_body
+    from ..multi_view import _averaged_front, analyze_views  # noqa: F401
+    from ..reconstruction import Mesh, reconstruct
+    from ..skin import sample_skin_tone
+    from ..vision import NoPersonDetected, extract_body, side_depths
 
-    try:
-        img = cv2.imdecode(np.frombuffer(await front.read(), np.uint8), cv2.IMREAD_COLOR)
+    def decode(b: bytes):
+        img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise ValueError("Could not decode image.")
-        body = extract_body(img)
-        m = measure(body, height_cm, cm_per_unit(body, height_cm))
-        return reconstruct(m).to_obj()
+        return img
+
+    try:
+        front_img = decode(await front.read())
+        front_body = extract_body(front_img)
+        side_body = extract_body(decode(await side.read())) if side else None
+        back_body = extract_body(decode(await back.read())) if back else None
+
+        merged = _averaged_front(front_body, back_body)
+        scale = cm_per_unit(merged, height_cm)
+        depths = (side_depths(side_body, cm_per_unit(side_body, height_cm))
+                  if side_body else None)
+        m = measure(merged, height_cm, scale, depths)
+        skin = sample_skin_tone(front_img, front_body)
+
+        mesh = reconstruct(m)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("avatar.obj", mesh.to_obj(skin_rgb=skin))
+            z.writestr("avatar.mtl", Mesh.skin_mtl(skin))
+        return Response(content=buf.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": "attachment; filename=avatar.zip"})
     except (CalibrationError, NoPersonDetected, ValueError) as exc:
         raise HTTPException(422, str(exc))
 

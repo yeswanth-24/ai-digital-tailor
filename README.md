@@ -63,11 +63,15 @@ Response:
 
 1. **Measurement extraction** — MediaPipe Pose landmarks + height calibration
    + elliptical cross-section circumference model (`/measure`).
-2. **2D → 3D body reconstruction** — a parametric mesh lofted through the
-   measured hip/waist/chest/shoulder ellipses with head and tapered limbs;
-   exported as Wavefront OBJ (`/reconstruct`). Open it in Blender or any
-   online OBJ viewer. A measurement-faithful avatar by design — no licensed
-   SMPL weights required.
+2. **2D → 3D body reconstruction (multi-angle)** — upload front, side and
+   back photos; the side view supplies true torso depth, the back view
+   averages out camera yaw. A parametric mesh is lofted through the measured
+   hip/waist/chest/shoulder ellipses with head and tapered limbs, and your
+   **skin tone is sampled from the face/neck pixels** (robust median) and
+   baked in as vertex colours + an MTL material. `/reconstruct` returns
+   avatar.zip (OBJ + MTL) — open in Blender or MeshLab. A
+   measurement-faithful avatar by design — no licensed SMPL weights
+   required.
 3. **Fit prediction model** — a multinomial logistic-regression classifier
    (pure numpy) trained on a synthetic anthropometric population; returns a
    size with calibrated probabilities and flags "between sizes" cases

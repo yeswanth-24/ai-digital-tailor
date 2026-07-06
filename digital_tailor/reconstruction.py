@@ -48,11 +48,26 @@ class Mesh:
         for i in range(n):
             self.faces.append((ring[i], ring[(i + 1) % n], c))
 
-    def to_obj(self) -> str:
+    def to_obj(self, skin_rgb: tuple[float, float, float] | None = None) -> str:
+        """OBJ export; if skin_rgb is given, every vertex carries the sampled
+        skin colour (v x y z r g b — supported by Blender/MeshLab) and a
+        matching MTL material is referenced."""
         lines = ["# AI Digital Tailor — parametric body reconstruction (cm, Y-up)"]
-        lines += [f"v {x:.2f} {y:.2f} {z:.2f}" for x, y, z in self.vertices]
+        if skin_rgb is not None:
+            lines += ["mtllib avatar.mtl", "usemtl skin"]
+            r, g, b = skin_rgb
+            lines += [f"v {x:.2f} {y:.2f} {z:.2f} {r:.4f} {g:.4f} {b:.4f}"
+                      for x, y, z in self.vertices]
+        else:
+            lines += [f"v {x:.2f} {y:.2f} {z:.2f}" for x, y, z in self.vertices]
         lines += [f"f {a+1} {b+1} {c+1}" for a, b, c in self.faces]
         return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def skin_mtl(skin_rgb: tuple[float, float, float]) -> str:
+        r, g, b = skin_rgb
+        return (f"newmtl skin\nKd {r:.4f} {g:.4f} {b:.4f}\n"
+                f"Ka {r*0.35:.4f} {g*0.35:.4f} {b*0.35:.4f}\nKs 0.05 0.05 0.05\nNs 8\n")
 
 
 def _ellipse_radii(circumference_cm: float, depth_ratio: float = 0.75) -> tuple[float, float]:
