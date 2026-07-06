@@ -4,5 +4,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY digital_tailor ./digital_tailor
+COPY webapp ./webapp
 EXPOSE 8000
 CMD ["uvicorn", "digital_tailor.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

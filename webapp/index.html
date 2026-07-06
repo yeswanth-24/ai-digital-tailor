@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Digital Tailor</title>
+<style>
+  :root { --bg:#0f1115; --card:#1a1e26; --accent:#4f8ef7; --ok:#3ecf8e; --warn:#f7b84f; --text:#e8eaef; --muted:#8b93a3; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:16px; }
+  h1 { font-size:1.4rem; margin:8px 0 2px; } .sub { color:var(--muted); font-size:.9rem; margin-bottom:16px; }
+  .card { background:var(--card); border-radius:14px; padding:20px; width:100%; max-width:640px; margin-bottom:14px; }
+  label { display:block; color:var(--muted); font-size:.85rem; margin-bottom:6px; }
+  input[type=number] { width:100%; padding:12px; border-radius:8px; border:1px solid #2a3040; background:#12151c; color:var(--text); font-size:1.1rem; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:12px 20px; font-size:1rem; cursor:pointer; width:100%; margin-top:12px; }
+  button.secondary { background:#2a3040; } button:disabled { opacity:.45; cursor:default; }
+  .videowrap { position:relative; border-radius:10px; overflow:hidden; background:#000; }
+  video { width:100%; display:block; transform:scaleX(-1); }
+  .hud { position:absolute; left:0; right:0; bottom:0; padding:10px 14px; background:rgba(10,12,16,.75); font-size:.95rem; }
+  .hud.ok { color:var(--ok);} .hud.warn { color:var(--warn);}
+  .count { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:6rem; font-weight:700; color:#fff; text-shadow:0 2px 12px #000a; }
+  .steps { display:flex; gap:8px; margin-bottom:12px; }
+  .step { flex:1; text-align:center; padding:8px 4px; border-radius:8px; background:#12151c; color:var(--muted); font-size:.85rem; }
+  .step.active { background:var(--accent); color:#fff; } .step.done { background:var(--ok); color:#08281a; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  td { padding:8px 4px; border-bottom:1px solid #262c38; font-size:.95rem; } td:last-child { text-align:right; font-weight:600; }
+  .bar { height:10px; background:#12151c; border-radius:5px; overflow:hidden; margin:4px 0 10px; }
+  .bar > div { height:100%; background:var(--accent); }
+  .sizes span { display:inline-block; margin-right:10px; color:var(--muted); font-size:.85rem; }
+  img.result { width:100%; border-radius:10px; margin-top:8px; }
+  a.dl { color:var(--accent); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<h1>AI Digital Tailor</h1>
+<div class="sub">Guided capture &rarr; measurements &rarr; 3D avatar &rarr; try-on</div>
+
+<div class="card" id="setup">
+  <label for="height">Your height (cm) — used to calibrate everything</label>
+  <input type="number" id="height" min="120" max="230" placeholder="e.g. 175">
+  <button id="start">Start guided capture</button>
+</div>
+
+<div class="card hidden" id="capture">
+  <div class="steps">
+    <div class="step" id="st0">1 · Front</div>
+    <div class="step" id="st1">2 · Side</div>
+    <div class="step" id="st2">3 · Back</div>
+  </div>
+  <div class="videowrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="hud warn" id="hud">Starting camera…</div>
+    <div class="count hidden" id="count"></div>
+  </div>
+  <button id="capbtn" disabled>Hold still — checking pose…</button>
+  <button class="secondary" id="skipbtn">Skip this view</button>
+</div>
+
+<div class="card hidden" id="results">
+  <h1>Results</h1>
+  <div id="quality"></div>
+  <table id="mtable"></table>
+  <div id="fit"></div>
+  <h1 style="margin-top:16px">Try-on preview</h1>
+  <img class="result" id="tryon" alt="try-on preview">
+  <p style="margin-top:10px"><a class="dl" id="avatar" download="avatar.zip">Download your 3D avatar (OBJ + MTL, skin-tone matched)</a></p>
+  <button class="secondary" id="again">Start over</button>
+</div>
+
+<script>
+const VIEWS = ["front", "side", "back"];
+const POSE_HINTS = ["Face the camera, arms slightly out", "Turn 90° — left side to camera", "Turn away from the camera"];
+const BURST = 3;
+let stream, height, viewIdx = 0, frames = { front: [], side: [], back: [] }, qTimer;
+
+const $ = id => document.getElementById(id);
+const video = $("video");
+
+$("start").onclick = async () => {
+  height = parseFloat($("height").value);
+  if (!height || height < 120 || height > 230) { alert("Enter a height between 120 and 230 cm"); return; }
+  $("setup").classList.add("hidden"); $("capture").classList.remove("hidden");
+  stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+  video.srcObject = stream;
+  video.onloadedmetadata = () => { updateSteps(); qTimer = setInterval(checkQuality, 900); };
+};
+
+function snap(quality = 0.92) {
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext("2d").drawImage(video, 0, 0);
+  return new Promise(res => c.toBlob(res, "image/jpeg", quality));
+}
+
+async function checkQuality() {
+  if (video.readyState < 2) return;
+  const blob = await snap(0.5);
+  const fd = new FormData(); fd.append("frame", blob, "f.jpg");
+  try {
+    const r = await (await fetch("/quality", { method: "POST", body: fd })).json();
+    const hud = $("hud");
+    if (r.ok) { hud.textContent = "✓ Pose looks good — ready to capture"; hud.className = "hud ok"; $("capbtn").disabled = false; $("capbtn").textContent = "Capture " + VIEWS[viewIdx] + " view"; }
+    else { hud.textContent = r.issues[0] || "Adjust your pose"; hud.className = "hud warn"; $("capbtn").disabled = true; $("capbtn").textContent = "Fix pose to enable capture"; }
+  } catch (e) { /* server busy; keep last state */ }
+}
+
+$("capbtn").onclick = async () => {
+  clearInterval(qTimer); $("capbtn").disabled = true;
+  for (let n = 3; n > 0; n--) { $("count").textContent = n; $("count").classList.remove("hidden"); await new Promise(r => setTimeout(r, 800)); }
+  $("count").classList.add("hidden");
+  for (let i = 0; i < BURST; i++) { frames[VIEWS[viewIdx]].push(await snap()); await new Promise(r => setTimeout(r, 250)); }
+  nextView();
+};
+$("skipbtn").onclick = () => { if (viewIdx > 0) nextView(); };  // front is mandatory
+
+function nextView() {
+  viewIdx++;
+  if (viewIdx >= VIEWS.length) { finish(); return; }
+  updateSteps(); qTimer = setInterval(checkQuality, 900);
+}
+
+function updateSteps() {
+  VIEWS.forEach((v, i) => { const el = $("st" + i); el.className = "step" + (i < viewIdx ? " done" : i === viewIdx ? " active" : ""); });
+  $("hud").textContent = POSE_HINTS[viewIdx]; $("hud").className = "hud warn";
+  $("skipbtn").style.display = viewIdx === 0 ? "none" : "block";
+}
+
+async function finish() {
+  clearInterval(qTimer); stream.getTracks().forEach(t => t.stop());
+  $("capture").classList.add("hidden"); $("results").classList.remove("hidden");
+  $("quality").textContent = "Analyzing…";
+  const fd = new FormData(); fd.append("height_cm", height);
+  for (const v of VIEWS) frames[v].forEach((b, i) => fd.append(v, b, v + i + ".jpg"));
+  const res = await fetch("/measure", { method: "POST", body: fd });
+  if (!res.ok) { $("quality").textContent = "Error: " + (await res.json()).detail; return; }
+  const data = await res.json();
+  $("quality").innerHTML = data.quality.ok ? "<span style='color:var(--ok)'>✓ Good capture</span>"
+      : "<span style='color:var(--warn)'>⚠ " + data.quality.issues.join(" ") + "</span>";
+  const NAMES = { shoulder_width_cm:"Shoulder width", arm_length_cm:"Arm length", torso_length_cm:"Torso length",
+                  inseam_cm:"Inseam", chest_circumference_cm:"Chest", waist_circumference_cm:"Waist", hip_circumference_cm:"Hips" };
+  $("mtable").innerHTML = Object.entries(NAMES).map(([k, n]) =>
+      `<tr><td>${n}</td><td>${data.measurements[k]} cm</td></tr>`).join("");
+  const fp = data.fit_prediction;
+  $("fit").innerHTML = `<h1 style="margin-top:16px">Recommended size: ${fp.size}</h1>` +
+      (fp.note ? `<div class="sub">${fp.note}</div>` : "") +
+      `<div class="sizes">` + Object.entries(fp.probabilities).map(([s, p]) =>
+        `<span>${s} ${(p * 100).toFixed(0)}%</span>`).join("") + `</div>` +
+      Object.entries(fp.probabilities).map(([s, p]) =>
+        `<div class="bar"><div style="width:${p * 100}%"></div></div>`).join("");
+  // try-on + avatar (use first front frame)
+  const f1 = new FormData(); f1.append("front", frames.front[0], "front.jpg"); f1.append("color", "navy");
+  fetch("/tryon", { method: "POST", body: f1 }).then(r => r.blob()).then(b => { $("tryon").src = URL.createObjectURL(b); });
+  const f2 = new FormData(); f2.append("height_cm", height); f2.append("front", frames.front[0], "front.jpg");
+  if (frames.side[0]) f2.append("side", frames.side[0], "side.jpg");
+  if (frames.back[0]) f2.append("back", frames.back[0], "back.jpg");
+  fetch("/reconstruct", { method: "POST", body: f2 }).then(r => r.blob()).then(b => { $("avatar").href = URL.createObjectURL(b); });
+}
+$("again").onclick = () => location.reload();
+</script>
+</body>
+</html>

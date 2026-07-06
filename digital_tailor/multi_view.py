@@ -15,6 +15,24 @@ from .measurements import Measurements, measure
 from .sizing import recommend
 
 
+def average_bodies(bodies: list[Body]) -> Body:
+    """Average landmark positions across frames captured in a burst.
+
+    MediaPipe jitters a few pixels frame to frame; the mean of 3-5 frames is
+    measurably steadier than any single frame."""
+    if not bodies:
+        raise ValueError("No frames to average.")
+    if len(bodies) == 1:
+        return bodies[0]
+    out: Body = {}
+    for point in bodies[0]:
+        xs = [b[point].x for b in bodies]
+        ys = [b[point].y for b in bodies]
+        vis = [b[point].visibility for b in bodies]
+        out[point] = P(sum(xs) / len(xs), sum(ys) / len(ys), sum(vis) / len(vis))
+    return out
+
+
 def _averaged_front(front: Body, back: Body | None) -> Body:
     """Average left-right symmetric widths between front and mirrored back."""
     if back is None:

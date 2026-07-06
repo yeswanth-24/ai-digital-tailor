@@ -20,7 +20,17 @@ def _patch(image: np.ndarray, cx: float, cy: float, half: int) -> np.ndarray:
     return image[y0:y1, x0:x1].reshape(-1, image.shape[2])
 
 
-def sample_skin_tone(image_bgr: np.ndarray, body: Body) -> tuple[float, float, float]:
+def gray_world_gains(image_bgr: np.ndarray) -> np.ndarray:
+    """Per-channel gains that neutralise the scene illuminant (gray-world
+    assumption): after correction the average scene colour is neutral, so a
+    warm indoor bulb no longer tints the sampled skin tone."""
+    means = image_bgr.reshape(-1, 3).mean(axis=0)
+    gray = means.mean()
+    return gray / np.maximum(means, 1e-6)
+
+
+def sample_skin_tone(image_bgr: np.ndarray, body: Body,
+                     white_balance: bool = True) -> tuple[float, float, float]:
     """Median skin colour as (r, g, b) in 0..1, sampled from face/neck patches."""
     nose = body[BodyPoint.NOSE]
     ls, rs = body[BodyPoint.LEFT_SHOULDER], body[BodyPoint.RIGHT_SHOULDER]
@@ -32,4 +42,7 @@ def sample_skin_tone(image_bgr: np.ndarray, body: Body) -> tuple[float, float, f
                (nose.y + neck_y) / 2, half),                      # neck
     ])
     b, g, r = np.median(samples, axis=0)
+    if white_balance:
+        gb, gg, gr = gray_world_gains(image_bgr)
+        b, g, r = min(b * gb, 255.0), min(g * gg, 255.0), min(r * gr, 255.0)
     return (float(r) / 255.0, float(g) / 255.0, float(b) / 255.0)

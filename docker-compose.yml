@@ -1,0 +1,6 @@
+services:
+  tailor:
+    build: .
+    ports:
+      - "8000:8000"
+    # camera access happens in the *browser*; the container only needs CPU

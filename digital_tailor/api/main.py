@@ -1,12 +1,39 @@
-"""FastAPI service: POST photos + height, get measurements and sizes."""
+"""FastAPI service: guided capture web app + measurement/avatar endpoints."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from ..calibration import CalibrationError
 
-app = FastAPI(title="AI Digital Tailor", version="0.2.0")
+app = FastAPI(title="AI Digital Tailor", version="0.3.0")
+WEBAPP = Path(__file__).resolve().parents[2] / "webapp"
+
+
+def _decode(b: bytes):
+    import cv2
+    import numpy as np
+
+    img = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("Could not decode image.")
+    return img
+
+
+async def _bodies_from_uploads(files: list[UploadFile]):
+    """Decode a burst of frames, extract landmarks, average them."""
+    from ..multi_view import average_bodies
+    from ..vision import extract_body
+
+    bodies = [extract_body(_decode(await f.read())) for f in files if f is not None]
+    return average_bodies(bodies)
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(WEBAPP / "index.html")
 
 
 @app.get("/health")
@@ -14,18 +41,43 @@ def health() -> dict:
     return {"status": "ok"}
 
 
+@app.post("/quality")
+async def quality_endpoint(frame: UploadFile = File(...)) -> dict:
+    """Live pose-quality check for the capture UI (call on preview frames)."""
+    from ..quality import assess
+    from ..vision import NoPersonDetected, extract_body
+
+    try:
+        body = extract_body(_decode(await frame.read()))
+    except NoPersonDetected:
+        return {"ok": False, "issues": ["No person detected."], "score": 0.0}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    report = assess(body)
+    return {"ok": report.ok, "issues": report.issues, "score": report.score}
+
+
 @app.post("/measure")
 async def measure_endpoint(
     height_cm: float = Form(...),
-    front: UploadFile = File(...),
-    side: UploadFile | None = File(None),
+    front: list[UploadFile] = File(...),
+    side: list[UploadFile] | None = File(None),
+    back: list[UploadFile] | None = File(None),
 ) -> dict:
-    from ..pipeline import analyze_images
+    """Accepts a burst of frames per view; landmarks are averaged for
+    stability before measurement."""
+    from ..multi_view import analyze_views
+    from ..quality import assess
     from ..vision import NoPersonDetected
 
     try:
-        return analyze_images(await front.read(), height_cm,
-                              await side.read() if side else None)
+        views = {"front": await _bodies_from_uploads(front)}
+        views["side"] = await _bodies_from_uploads(side) if side else None
+        views["back"] = await _bodies_from_uploads(back) if back else None
+        result = analyze_views(views, height_cm)
+        report = assess(views["front"])
+        result["quality"] = {"ok": report.ok, "issues": report.issues, "score": report.score}
+        return result
     except (CalibrationError, NoPersonDetected, ValueError) as exc:
         raise HTTPException(422, str(exc))
 

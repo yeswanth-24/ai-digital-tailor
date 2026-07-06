@@ -21,7 +21,23 @@ side photo  ──► (optional) sagittal depth estimate        │
                                         size charts ──► size + fit notes
 ```
 
-## Quick start
+## Real-time web app
+
+```bash
+docker compose up          # then open http://localhost:8000
+# or without docker:
+uvicorn digital_tailor.api.main:app --reload
+```
+
+The browser app guides you through a three-pose capture (front / side /
+back) with **live pose-quality feedback** — it polls `/quality` on preview
+frames and tells you to step back, centre yourself, or level your shoulders
+*before* capturing. Each pose is captured as a 3-frame burst and the
+landmarks are **averaged to suppress jitter**. Results show measurements,
+size probabilities, a try-on preview, and a skin-tone-matched 3D avatar
+download. Camera access requires localhost or HTTPS.
+
+## Quick start (API only)
 
 ```bash
 # requires Python 3.9–3.12 (MediaPipe has no 3.13 wheels yet)
