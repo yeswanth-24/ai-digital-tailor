@@ -37,6 +37,13 @@ landmarks are **averaged to suppress jitter**. Results show measurements,
 size probabilities, a try-on preview, and a skin-tone-matched 3D avatar
 download. Camera access requires localhost or HTTPS.
 
+## Mobile app (Flutter)
+
+A native client lives in [`mobile/`](mobile/README.md): guided camera capture
+with quality-gated retakes, results with size probabilities, try-on, and
+avatar sharing. Run the backend with `--host 0.0.0.0` and point the app at
+your machine's LAN IP.
+
 ## Quick start (API only)
 
 ```bash
